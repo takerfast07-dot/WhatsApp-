@@ -1,0 +1,347 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WhatsApp Sender</title>
+<style>
+  :root{
+    --bg:#0b141a; --panel:#111b21; --panel2:#1a2730; --line:#24343f;
+    --text:#e9edef; --muted:#8696a0; --green:#25d366; --green-d:#128c7e;
+    --red:#f15c6d; --amber:#f0b429;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+       font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:1040px;margin:0 auto;padding:24px 16px 56px}
+  header h1{font-size:22px;margin:0 0 4px}
+  header p{margin:0;color:var(--muted);font-size:13px}
+  .grid{display:grid;grid-template-columns:1fr 1.15fr;gap:16px;margin-top:20px}
+  @media (max-width:780px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .card h2{font-size:12px;text-transform:uppercase;letter-spacing:.07em;
+           color:var(--muted);margin:0 0 12px;font-weight:600}
+  input[type=text],textarea{
+    width:100%;background:var(--panel2);border:1px solid var(--line);color:var(--text);
+    border-radius:8px;padding:10px 12px;font:inherit;outline:none;
+  }
+  input[type=text]:focus,textarea:focus{border-color:var(--green-d)}
+  textarea{min-height:150px;resize:vertical}
+  .row{display:flex;gap:8px;margin-top:8px}
+  .row input{flex:1;min-width:0}
+  button{font:inherit;cursor:pointer;border-radius:8px;border:1px solid var(--line);
+         background:var(--panel2);color:var(--text);padding:9px 14px}
+  button:hover{border-color:#3a5162}
+  button:disabled{opacity:.5;cursor:not-allowed}
+  .btn-primary{background:var(--green);border-color:var(--green);color:#06231a;font-weight:600}
+  .btn-primary:hover{background:#1fbd5a}
+  .contacts{max-height:330px;overflow:auto;margin:0 -4px}
+  .contact{display:flex;align-items:center;gap:10px;padding:8px 10px;border-radius:8px}
+  .contact:hover{background:var(--panel2)}
+  .contact input{accent-color:var(--green);width:16px;height:16px;flex:none}
+  .cname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .cphone{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+  .del{background:none;border:none;color:var(--muted);font-size:18px;line-height:1;padding:2px 6px}
+  .del:hover{color:var(--red);border:none}
+  .empty{color:var(--muted);font-size:13px;margin:8px 4px}
+  .hint{color:var(--muted);font-size:12px;margin-top:8px}
+  .meta{display:flex;justify-content:space-between;align-items:center;
+        margin-top:8px;font-size:12px;color:var(--muted)}
+  .meta .over{color:var(--red)}
+  .toggle{display:flex;align-items:center;gap:8px;margin-top:12px;font-size:13px}
+  .toggle input{accent-color:var(--green);width:16px;height:16px}
+  .actions{display:flex;gap:8px;margin-top:12px;flex-wrap:wrap}
+  .log{margin-top:14px;max-height:170px;overflow:auto;font-size:12.5px;
+       border-top:1px solid var(--line);padding-top:10px}
+  .log:empty{display:none}
+  .log div{padding:3px 0;color:var(--muted)}
+  .log .ok{color:var(--green)}
+  .log .err{color:var(--red)}
+  .log .warn{color:var(--amber)}
+  #toast{position:fixed;left:50%;bottom:24px;transform:translate(-50%,20px);
+         background:#20303c;border:1px solid var(--line);color:var(--text);
+         padding:10px 16px;border-radius:10px;font-size:13.5px;opacity:0;
+         transition:.2s;pointer-events:none;max-width:90vw}
+  #toast.show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>WhatsApp Sender</h1>
+    <p>Pick contacts, write a message, send. Contacts are stored only in this browser.</p>
+  </header>
+
+  <div class="grid">
+    <!-- LEFT: contacts -->
+    <section class="card">
+      <h2>Contacts <span id="sel-count" style="color:var(--green)"></span></h2>
+      <div id="contacts" class="contacts"></div>
+
+      <form id="add-form" autocomplete="off">
+        <div class="row">
+          <input type="text" id="c-name" placeholder="Name" maxlength="60">
+          <input type="text" id="c-phone" placeholder="+1 555 123 4567" inputmode="tel">
+          <button type="submit" class="btn-primary">Add</button>
+        </div>
+      </form>
+      <p class="hint">Include the country code (e.g. +44, +1, +91). Spaces and dashes are fine.</p>
+    </section>
+
+    <!-- RIGHT: composer -->
+    <section class="card">
+      <h2>Message</h2>
+      <textarea id="message" maxlength="4096" placeholder="Hi! Just checking in about tomorrow…"></textarea>
+      <div class="meta">
+        <span id="char-count">0 / 4096</span>
+        <span id="mode-label">Mode: wa.me link</span>
+      </div>
+
+      <label class="toggle" title="Requires the Node server from step 2">
+        <input type="checkbox" id="api-toggle" disabled>
+        <span>Send automatically via WhatsApp Cloud API (server)</span>
+      </label>
+      <p class="hint" id="api-hint">Checking for backend…</p>
+
+      <div class="actions">
+        <button id="send" class="btn-primary">Send</button>
+        <button id="copy" type="button">Copy message</button>
+        <button id="clear-log" type="button">Clear log</button>
+      </div>
+
+      <div id="log" class="log"></div>
+    </section>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+(() => {
+  "use strict";
+
+  const $ = (sel) => document.querySelector(sel);
+  const KEY = "wa-sender-contacts-v1";
+  const MAX_LEN = 4096;
+
+  const state = {
+    contacts: load(),
+    useApi: false,
+    apiReady: false,
+  };
+
+  /* ---------- storage ---------- */
+  function load() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(KEY) || "[]");
+      return Array.isArray(raw) ? raw : [];
+    } catch { return []; }
+  }
+  function save() {
+    try { localStorage.setItem(KEY, JSON.stringify(state.contacts)); } catch {}
+  }
+
+  /* ---------- helpers ---------- */
+  function normalizePhone(raw) {
+    let d = String(raw).replace(/\D/g, "");
+    if (d.startsWith("00")) d = d.slice(2);
+    if (d.length < 8 || d.length > 15) return null;
+    return d;
+  }
+  function label(c) { return c.name || ("+" + c.phone); }
+  function toast(msg) {
+    const t = $("#toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(toast._t);
+    toast._t = setTimeout(() => t.classList.remove("show"), 2600);
+  }
+  function log(msg, cls = "") {
+    const el = document.createElement("div");
+    if (cls) el.className = cls;
+    el.textContent = msg;
+    $("#log").prepend(el);
+  }
+
+  /* ---------- render ---------- */
+  function render() {
+    const list = $("#contacts");
+    list.replaceChildren();
+
+    if (!state.contacts.length) {
+      const p = document.createElement("p");
+      p.className = "empty";
+      p.textContent = "No contacts yet — add one below.";
+      list.append(p);
+      updateCount();
+      return;
+    }
+
+    state.contacts.forEach((c, i) => {
+      const row = document.createElement("div");
+      row.className = "contact";
+
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = !!c.selected;
+      cb.addEventListener("change", () => {
+        c.selected = cb.checked;
+        save();
+        updateCount();
+      });
+
+      const name = document.createElement("span");
+      name.className = "cname";
+      name.textContent = c.name || "Unnamed";
+
+      const phone = document.createElement("span");
+      phone.className = "cphone";
+      phone.textContent = "+" + c.phone;
+
+      const del = document.createElement("button");
+      del.type = "button";
+      del.className = "del";
+      del.textContent = "×";
+      del.title = "Remove contact";
+      del.addEventListener("click", (e) => {
+        e.stopPropagation();
+        state.contacts.splice(i, 1);
+        save();
+        render();
+      });
+
+      row.append(cb, name, phone, del);
+      list.append(row);
+    });
+
+    updateCount();
+  }
+
+  function updateCount() {
+    const n = state.contacts.filter((c) => c.selected).length;
+    $("#sel-count").textContent = n ? `(${n} selected)` : "";
+  }
+
+  /* ---------- add contact ---------- */
+  $("#add-form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = $("#c-name").value.trim();
+    const phone = normalizePhone($("#c-phone").value);
+    if (!phone) {
+      toast("Enter a valid number with country code, e.g. +1 555 123 4567");
+      return;
+    }
+    if (state.contacts.some((c) => c.phone === phone)) {
+      toast("That number is already in the list.");
+      return;
+    }
+    state.contacts.push({
+      id: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now())),
+      name, phone, selected: true,
+    });
+    save();
+    render();
+    $("#c-name").value = "";
+    $("#c-phone").value = "";
+    $("#c-name").focus();
+  });
+
+  /* ---------- composer ---------- */
+  $("#message").addEventListener("input", () => {
+    const len = $("#message").value.length;
+    const el = $("#char-count");
+    el.textContent = `${len} / ${MAX_LEN}`;
+    el.classList.toggle("over", len > MAX_LEN);
+  });
+
+  $("#copy").addEventListener("click", async () => {
+    const text = $("#message").value.trim();
+    if (!text) return toast("Nothing to copy yet.");
+    try {
+      await navigator.clipboard.writeText(text);
+      toast("Message copied.");
+    } catch {
+      toast("Clipboard blocked by the browser.");
+    }
+  });
+
+  $("#clear-log").addEventListener("click", () => { $("#log").replaceChildren(); });
+
+  /* ---------- send ---------- */
+  $("#send").addEventListener("click", send);
+
+  async function send() {
+    const text = $("#message").value.trim();
+    if (!text) return toast("Write a message first.");
+    if (text.length > MAX_LEN) return toast("Message is too long.");
+
+    const targets = state.contacts.filter((c) => c.selected);
+    if (!targets.length) return toast("Select at least one contact.");
+
+    const btn = $("#send");
+    btn.disabled = true;
+    try {
+      if (state.useApi) {
+        for (const c of targets) {
+          const res = await fetch("/api/send", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ to: c.phone, message: text }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (res.ok) log(`✓ ${label(c)} — sent (id ${data.id || "n/a"})`, "ok");
+          else log(`✗ ${label(c)} — ${data.error || "Request failed"}`, "err");
+        }
+      } else {
+        // wa.me path: each contact opens a pre-filled chat tab.
+        log(`Opening ${targets.length} chat${targets.length > 1 ? "s" : ""} in WhatsApp…`);
+        targets.forEach((c, i) => {
+          setTimeout(() => {
+            const url = `https://wa.me/${c.phone}?text=${encodeURIComponent(text)}`;
+            const w = window.open(url, "_blank");
+            if (!w) {
+              log(`⚠ ${label(c)} — popup blocked. Allow popups for this page and retry.`, "warn");
+            } else {
+              try { w.opener = null; } catch {}
+              log(`✓ ${label(c)} — WhatsApp opened with the message`, "ok");
+            }
+          }, i * 800);
+        });
+      }
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  /* ---------- backend detection ---------- */
+  async function detectBackend() {
+    try {
+      const res = await fetch("/api/health");
+      if (!res.ok) throw new Error("bad status");
+      const data = await res.json();
+      if (data && data.configured) {
+        state.apiReady = true;
+        const t = $("#api-toggle");
+        t.disabled = false;
+        t.addEventListener("change", () => {
+          state.useApi = t.checked;
+          $("#mode-label").textContent = "Mode: " + (t.checked ? "Cloud API" : "wa.me link");
+        });
+        $("#api-hint").textContent =
+          "Server configured. Tick the box to send directly through the Cloud API.";
+        return;
+      }
+      $("#api-hint").textContent =
+        "Server running but not configured (.env missing). Using wa.me links.";
+    } catch {
+      $("#api-hint").textContent =
+        "No backend detected — using wa.me links (opens WhatsApp with the message pre-filled).";
+    }
+  }
+
+  render();
+  detectBackend();
+})();
+</script>
+</body>
+</html>
